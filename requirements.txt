@@ -1,0 +1,5 @@
+# загрузка библиотек через терминал по команде pip install -r requirements.txt
+psycopg2-binary
+python-dotenv
+vk-api
+requests
