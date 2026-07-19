@@ -1,20 +1,43 @@
 import requests
+import requests.exceptions
 from typing import List, Dict, Optional
 from datetime import datetime
 
+
 class VKApiClient:
-    VK_API_VERSION = "5.131"
+    """Метод для запросов к VK API"""
+    VK_API_VERSION = "5.199"
     VK_API_URL = "https://api.vk.com/method/"
 
     def __init__(self, token: str):
         self.token = token
 
-    def _request(self, method: str, params: Dict) -> Dict:
+    def _request(self, method: str, params: Dict) -> Optional[Dict]:
         """Метод для запросов к VK API"""
-        params["access_token"] = self.token
-        params["v"] = self.VK_API_VERSION
-        response = requests.get(f"{self.VK_API_URL}{method}", params=params)
-        return response.json()
+        try:
+            params["access_token"] = self.token
+            params["v"] = self.VK_API_VERSION
+
+            response = requests.get(f"{self.VK_API_URL}{method}", params=params, timeout=10)
+            response.raise_for_status()
+
+            data = response.json()
+
+            if "error" in data:
+                print(f"Ошибка VK API ({method}): {data['error'].get('error_msg', 'Неизвестная ошибка')}")
+                return None
+
+            return data
+
+        except requests.exceptions.Timeout:
+            print(f"Превышено время ожидания ответа от VK API ({method})")
+            return None
+        except requests.exceptions.RequestException as e:
+            print(f"Сетевая ошибка при запросе к VK API ({method}): {e}")
+            return None
+        except ValueError:
+            print(f"Ошибка парсинга JSON-ответа от VK API ({method})")
+            return None
 
     def get_user_info(self, user_id: int) -> Optional[Dict]:
         """Получаем информацию о пользователе"""
@@ -23,12 +46,13 @@ class VKApiClient:
             "fields": "bdate,sex,city,domain"
         }
         response = self._request("users.get", params)
-        if response.get("response"):
+
+        if response and response.get("response"):
             user = response["response"][0]
             return {
                 "vk_id": user["id"],
-                "name": user.get("first_name", ""),
-                "last_name": user.get("last_name", ""),
+                "name": user.get("first_name", "Неизвестно"),
+                "last_name": user.get("last_name", "Неизвестно"),
                 "age": self._parse_age(user.get("bdate", "")),
                 "gender": user.get("sex", 0),
                 "city": user.get("city", {}).get("title", ""),
@@ -57,7 +81,7 @@ class VKApiClient:
         params = {
             "count": 50,
             "offset": offset,
-            "age_from": age - 5,
+            "age_from": max(14, age - 5),
             "age_to": age + 5,
             "sex": search_gender,
             "has_photo": 1,
@@ -70,12 +94,13 @@ class VKApiClient:
                 params["city"] = city_id
 
         response = self._request("users.search", params)
-        if response.get("response"):
-            users = response["response"]["items"]
+
+        if response and response.get("response"):
+            users = response["response"].get("items", [])
             return [{
                 "vk_id": u["id"],
-                "name": u["first_name"],
-                "last_name": u["last_name"],
+                "name": u.get("first_name", ""),
+                "last_name": u.get("last_name", ""),
                 "profile_link": f"https://vk.com/{u.get('domain', u['id'])}",
                 "city": u.get("city", {}).get("title", city)
             } for u in users]
@@ -88,8 +113,8 @@ class VKApiClient:
             "count": 1
         }
         response = self._request("database.getCities", params)
-        if response.get("response"):
-            cities = response["response"]["items"]
+        if response and response.get("response"):
+            cities = response["response"].get("items", [])
             if cities:
                 return cities[0]["id"]
         return None
@@ -106,12 +131,16 @@ class VKApiClient:
         response = self._request("photos.get", params)
 
         photos = []
-        if response.get("response"):
-            items = response["response"]["items"]
+        if response and response.get("response"):
+            items = response["response"].get("items", [])
             items.sort(key=lambda x: x.get("likes", {}).get("count", 0), reverse=True)
 
             for photo in items[:count]:
-                max_size = max(photo["sizes"], key=lambda s: s.get("height", 0) * s.get("width", 0))
+                sizes = photo.get("sizes", [])
+                if not sizes:
+                    continue
+
+                max_size = max(sizes, key=lambda s: s.get("height", 0) * s.get("width", 0))
                 photos.append({
                     "photo_url": max_size["url"],
                     "likes": photo.get("likes", {}).get("count", 0),

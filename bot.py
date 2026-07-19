@@ -325,7 +325,6 @@ class VKinderBot:
                             elif "в избранное" in text:
                                 self.add_to_favorites(user_id)
 
-
                             elif "чёрный список" in text or "черный список" in text:
                                 if "в " in text:
                                     self.add_to_blacklist(user_id)
