@@ -5,24 +5,38 @@ from datetime import datetime
 
 
 class VKApiClient:
-    """Метод для запросов к VK API"""
+    """Клиент для взаимодействия с VK API."""
+
     VK_API_VERSION = "5.199"
     VK_API_URL = "https://api.vk.com/method/"
 
     def __init__(self, token: str):
+        """
+        Инициализация клиента VK API.
+
+        :param token: Access token пользователя или сообщества VK.
+        """
         self.token = token
 
     def _request(self, method: str, params: Dict) -> Optional[Dict]:
-        """Метод для запросов к VK API"""
+        """
+        Выполняет HTTP-запрос к VK API с обработкой сетевых ошибок.
+
+        :param method: Название метода VK API (например, 'users.get').
+        :param params: Словарь параметров запроса.
+        :return: Словарь с ответом от API или None в случае ошибки.
+        """
         try:
             params["access_token"] = self.token
             params["v"] = self.VK_API_VERSION
 
+            # Добавляем таймаут, чтобы запрос не зависал навсегда
             response = requests.get(f"{self.VK_API_URL}{method}", params=params, timeout=10)
-            response.raise_for_status()
+            response.raise_for_status()  # Вызовет исключение при HTTP-ошибках (4xx, 5xx)
 
             data = response.json()
 
+            # Проверяем, не вернул ли VK ошибку внутри JSON (например, неверный токен)
             if "error" in data:
                 print(f"Ошибка VK API ({method}): {data['error'].get('error_msg', 'Неизвестная ошибка')}")
                 return None
@@ -40,7 +54,12 @@ class VKApiClient:
             return None
 
     def get_user_info(self, user_id: int) -> Optional[Dict]:
-        """Получаем информацию о пользователе"""
+        """
+        Получает основную информацию о пользователе по его ID.
+
+        :param user_id: Идентификатор пользователя ВКонтакте.
+        :return: Словарь с данными пользователя или None, если данные не получены.
+        """
         params = {
             "user_ids": user_id,
             "fields": "bdate,sex,city,domain"
@@ -61,7 +80,12 @@ class VKApiClient:
         return None
 
     def _parse_age(self, bdate: str) -> Optional[int]:
-        """Ищем возраст из даты рождения"""
+        """
+        Вычисляет возраст на основе строки даты рождения.
+
+        :param bdate: Строка даты рождения в формате DD.MM.YYYY.
+        :return: Возраст (int) или None, если дата некорректна или отсутствует.
+        """
         if not bdate:
             return None
         try:
@@ -75,7 +99,15 @@ class VKApiClient:
         return None
 
     def search_users(self, age: int, gender: int, city: str, offset: int = 0) -> List[Dict]:
-        """Поиск пользователей"""
+        """
+        Ищет пользователей по заданным критериям (возраст, пол, город).
+
+        :param age: Желаемый возраст для поиска.
+        :param gender: Пол пользователя (1 - жен, 2 - муж). Ищет противоположный.
+        :param city: Название города для поиска.
+        :param offset: Смещение для пагинации (по умолчанию 0).
+        :return: Список словарей с данными найденных пользователей.
+        """
         search_gender = 1 if gender == 2 else 2
 
         params = {
@@ -107,7 +139,12 @@ class VKApiClient:
         return []
 
     def _get_city_id(self, city_name: str) -> Optional[int]:
-        """Получаем ID города по названию"""
+        """
+        Получает идентификатор города по его названию.
+
+        :param city_name: Название города.
+        :return: ID города или None, если город не найден.
+        """
         params = {
             "q": city_name,
             "count": 1
@@ -120,7 +157,13 @@ class VKApiClient:
         return None
 
     def get_top_photos(self, user_id: int, count: int = 3) -> List[Dict]:
-        """Получаем топ 3 фото пользователя по лайкам"""
+        """
+        Получает топ фотографий пользователя из альбомов по количеству лайков.
+
+        :param user_id: Идентификатор пользователя.
+        :param count: Количество фотографий для возврата (по умолчанию 3).
+        :return: Список словарей с данными фотографий (url, likes, vk_id).
+        """
         params = {
             "owner_id": user_id,
             "album_id": "profile",
@@ -133,6 +176,7 @@ class VKApiClient:
         photos = []
         if response and response.get("response"):
             items = response["response"].get("items", [])
+            # Сортируем по убыванию количества лайков
             items.sort(key=lambda x: x.get("likes", {}).get("count", 0), reverse=True)
 
             for photo in items[:count]:
